@@ -881,6 +881,7 @@ pub struct ImageCache {
     temp_files: Arc<Mutex<Vec<String>>>,
 
     last_render_width: usize,
+    last_render_bg: (u8, u8, u8),
     cell_metrics: CellMetrics,
 
     // Background fetch infrastructure
@@ -915,6 +916,7 @@ impl ImageCache {
             terminology_images: HashMap::new(),
             temp_files: Arc::new(Mutex::new(Vec::new())),
             last_render_width: 0,
+            last_render_bg: (0, 0, 0),
             cell_metrics: get_cell_metrics(),
             sender,
             receiver,
@@ -1157,9 +1159,11 @@ impl ImageCache {
     }
 
     /// Queue background pre-rendering for all loaded images that haven't been
-    /// pre-rendered yet. Clears caches when `content_width` changes.
+    /// pre-rendered yet. Clears caches when `content_width` or `bg` changes
+    /// (half-block/sixel renders bake transparency against `bg`, so a theme
+    /// switch leaves them stale).
     pub fn queue_all_pre_renders(&mut self, content_width: usize, bg: (u8, u8, u8)) {
-        if content_width != self.last_render_width {
+        if content_width != self.last_render_width || bg != self.last_render_bg {
             self.kitty_images.clear();
             self.kitty_unicode_images.clear();
             self.iterm2_images.clear();
@@ -1173,6 +1177,7 @@ impl ImageCache {
             self.render_receiver = render_receiver;
             self.render_in_flight.clear();
             self.last_render_width = content_width;
+            self.last_render_bg = bg;
         }
 
         let urls: Vec<String> = self
@@ -3295,5 +3300,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    // ── pre-render cache invalidation on theme bg change ─────────────────────
+
+    #[test]
+    fn pre_render_caches_survive_same_bg_and_clear_on_bg_change() {
+        let mut cache = ImageCache::new();
+        // Prime the width (first call always invalidates: width starts at 0).
+        cache.queue_all_pre_renders(80, (30, 30, 46));
+        // Seed caches as if renders completed (None = encode-failed marker).
+        cache.kitty_images.insert("img".to_string(), None);
+        cache.sixel_images.insert("img".to_string(), None);
+        cache.iterm2_images.insert("img".to_string(), None);
+        cache.terminology_images.insert("img".to_string(), None);
+        cache.render_in_flight.insert("img".to_string());
+        // Same width, same bg: nothing is invalidated.
+        cache.queue_all_pre_renders(80, (30, 30, 46));
+        assert!(!cache.kitty_images.is_empty(), "same bg must keep renders");
+        assert!(!cache.sixel_images.is_empty());
+        assert!(cache.render_in_flight.contains("img"));
+        // Same width, different bg: half-block/sixel renders were baked against
+        // the old bg, so every cache and any in-flight render must be dropped.
+        cache.queue_all_pre_renders(80, (255, 255, 255));
+        assert!(cache.kitty_images.is_empty(), "bg change must drop renders");
+        assert!(cache.sixel_images.is_empty());
+        assert!(cache.iterm2_images.is_empty());
+        assert!(cache.terminology_images.is_empty());
+        assert!(!cache.render_in_flight.contains("img"));
     }
 }

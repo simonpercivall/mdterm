@@ -23,9 +23,9 @@ struct Cli {
     /// Markdown file(s) to view
     files: Vec<String>,
 
-    /// Theme: dark or light
-    #[arg(long, short = 'T')]
-    theme: Option<String>,
+    /// Theme
+    #[arg(long, short = 'T', value_enum)]
+    theme: Option<theme::ThemeKind>,
 
     /// Display width override (0 = auto)
     #[arg(long, short = 'w', default_value = "0")]
@@ -52,16 +52,30 @@ struct Cli {
     no_color: bool,
 }
 
+/// Resolve the startup theme: a `-T` value wins; otherwise the config value,
+/// falling back to dark (with a warning) when it names no built-in theme.
+fn initial_theme(cli: Option<theme::ThemeKind>, config: &config::Config) -> theme::Theme {
+    match cli {
+        Some(kind) => kind.theme(),
+        None => match theme::ThemeKind::from_name(&config.theme) {
+            Some(kind) => kind.theme(),
+            None => {
+                eprintln!(
+                    "mdterm: unknown theme '{}' in config, using dark \
+                     (expected dark, light or paper)",
+                    config.theme
+                );
+                theme::Theme::dark()
+            }
+        },
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
     let config = config::Config::load();
 
-    // Determine theme
-    let theme_name = cli.theme.as_deref().unwrap_or(&config.theme);
-    let initial_theme = match theme_name {
-        "light" => theme::Theme::light(),
-        _ => theme::Theme::dark(),
-    };
+    let initial_theme = initial_theme(cli.theme, &config);
 
     let line_numbers = cli.line_numbers || config.line_numbers;
     let width = if cli.width > 0 {
@@ -161,5 +175,37 @@ fn main() {
         } else {
             viewer::print_lines(&wrapped);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::ThemeKind;
+
+    fn config_with_theme(name: &str) -> config::Config {
+        config::Config {
+            theme: name.to_string(),
+            line_numbers: false,
+            width: 0,
+        }
+    }
+
+    #[test]
+    fn cli_theme_overrides_config() {
+        let t = initial_theme(Some(ThemeKind::Paper), &config_with_theme("bogus"));
+        assert_eq!(t.name(), "paper");
+    }
+
+    #[test]
+    fn unknown_config_theme_falls_back_to_dark() {
+        let t = initial_theme(None, &config_with_theme("latte"));
+        assert_eq!(t.name(), "dark");
+    }
+
+    #[test]
+    fn config_paper_name_selects_paper() {
+        let t = initial_theme(None, &config_with_theme("paper"));
+        assert_eq!(t.name(), "paper");
     }
 }

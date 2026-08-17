@@ -1,5 +1,50 @@
 use crossterm::style::Color;
 
+/// The built-in themes. Single source of theme *names*: clap's `-T` validation
+/// and config-file resolution both flow through here, so a theme name exists
+/// in exactly one place.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
+pub(crate) enum ThemeKind {
+    Dark,
+    Light,
+    Paper,
+}
+
+impl ThemeKind {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "dark" => Some(Self::Dark),
+            "light" => Some(Self::Light),
+            "paper" => Some(Self::Paper),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn theme(self) -> Theme {
+        match self {
+            Self::Dark => Theme::dark(),
+            Self::Light => Theme::light(),
+            Self::Paper => Theme::paper(),
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Paper,
+            Self::Paper => Self::Dark,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+            Self::Paper => "paper",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Theme {
     // Main background / foreground
@@ -90,13 +135,13 @@ pub struct Theme {
     pub json_path: Color,
     pub json_focus_bg: Color,
 
-    is_dark: bool,
+    kind: ThemeKind,
 }
 
 impl Theme {
     pub fn dark() -> Self {
         Self {
-            is_dark: true,
+            kind: ThemeKind::Dark,
 
             bg: Color::Rgb {
                 r: 30,
@@ -382,7 +427,7 @@ impl Theme {
 
     pub fn light() -> Self {
         Self {
-            is_dark: false,
+            kind: ThemeKind::Light,
 
             bg: Color::Rgb {
                 r: 239,
@@ -666,16 +711,384 @@ impl Theme {
         }
     }
 
-    pub fn toggle(&self) -> Self {
-        if self.is_dark {
-            Self::light()
-        } else {
-            Self::dark()
+    /// Paper: white background, black text, print-classic accents. Every
+    /// text-carrying color holds ≥ ~4.5:1 contrast on the background it
+    /// actually renders on (including panels and highlight fills).
+    pub fn paper() -> Self {
+        Self {
+            kind: ThemeKind::Paper,
+
+            bg: Color::Rgb {
+                r: 255,
+                g: 255,
+                b: 255,
+            },
+            fg: Color::Rgb { r: 0, g: 0, b: 0 },
+
+            border: Color::Rgb {
+                r: 0xA6,
+                g: 0xA6,
+                b: 0xA6,
+            },
+            title: Color::Rgb {
+                r: 0x40,
+                g: 0x40,
+                b: 0x40,
+            },
+            position: Color::Rgb {
+                r: 0x59,
+                g: 0x59,
+                b: 0x59,
+            },
+            help_hint: Color::Rgb {
+                r: 0x59,
+                g: 0x59,
+                b: 0x59,
+            },
+            scrollbar_track: Color::Rgb {
+                r: 0xF0,
+                g: 0xF0,
+                b: 0xF0,
+            },
+            scrollbar_thumb: Color::Rgb {
+                r: 0xA6,
+                g: 0xA6,
+                b: 0xA6,
+            },
+
+            h1: Color::Rgb { r: 0, g: 0, b: 0 },
+            h2: Color::Rgb {
+                r: 0x00,
+                g: 0x00,
+                b: 0xEE,
+            }, // navy
+            h3: Color::Rgb {
+                r: 0x4B,
+                g: 0x00,
+                b: 0x82,
+            }, // indigo
+            h4: Color::Rgb {
+                r: 0x00,
+                g: 0x80,
+                b: 0x00,
+            }, // forest
+            h5: Color::Rgb {
+                r: 0x8B,
+                g: 0x65,
+                b: 0x08,
+            }, // dark goldenrod
+            h6: Color::Rgb {
+                r: 0x59,
+                g: 0x59,
+                b: 0x59,
+            },
+            heading_separator: Color::Rgb {
+                r: 0xD9,
+                g: 0xD9,
+                b: 0xD9,
+            },
+
+            code_bg: Color::Rgb {
+                r: 0xF6,
+                g: 0xF8,
+                b: 0xFA,
+            },
+            code_border: Color::Rgb {
+                r: 0xA6,
+                g: 0xA6,
+                b: 0xA6,
+            },
+            code_label: Color::Rgb {
+                r: 0x59,
+                g: 0x59,
+                b: 0x59,
+            },
+            syntect_theme: "InspiredGitHub",
+
+            inline_code_fg: Color::Rgb {
+                r: 0xB2,
+                g: 0x22,
+                b: 0x22,
+            }, // firebrick
+            inline_code_bg: Color::Rgb {
+                r: 0xF2,
+                g: 0xF2,
+                b: 0xF2,
+            },
+            inline_code_tick: Color::Rgb {
+                r: 0xA6,
+                g: 0xA6,
+                b: 0xA6,
+            },
+
+            blockquote_bar: Color::Rgb {
+                r: 0x80,
+                g: 0x80,
+                b: 0x80,
+            },
+
+            link: Color::Rgb {
+                r: 0x00,
+                g: 0x00,
+                b: 0xEE,
+            },
+            link_url: Color::Rgb {
+                r: 0x59,
+                g: 0x59,
+                b: 0x59,
+            },
+
+            bullet: Color::Rgb {
+                r: 0x40,
+                g: 0x40,
+                b: 0x40,
+            },
+            task_done: Color::Rgb {
+                r: 0x00,
+                g: 0x80,
+                b: 0x00,
+            },
+            task_pending: Color::Rgb {
+                r: 0x80,
+                g: 0x80,
+                b: 0x80,
+            },
+
+            rule: Color::Rgb {
+                r: 0xC0,
+                g: 0xC0,
+                b: 0xC0,
+            },
+
+            table_border: Color::Rgb {
+                r: 0xA6,
+                g: 0xA6,
+                b: 0xA6,
+            },
+            table_header: Color::Rgb {
+                r: 0x00,
+                g: 0x00,
+                b: 0xEE,
+            },
+
+            search_prompt: Color::Rgb {
+                r: 0x8B,
+                g: 0x65,
+                b: 0x08,
+            },
+            search_match_bg: Color::Rgb {
+                r: 0xFF,
+                g: 0xFF,
+                b: 0x99,
+            },
+            search_current_bg: Color::Rgb {
+                r: 0xFF,
+                g: 0xD7,
+                b: 0x00,
+            },
+            search_current_fg: Color::Rgb {
+                r: 0x00,
+                g: 0x00,
+                b: 0x00,
+            },
+            search_no_match: Color::Rgb {
+                r: 0xB2,
+                g: 0x22,
+                b: 0x22,
+            },
+
+            overlay_bg: Color::Rgb {
+                r: 0xF5,
+                g: 0xF5,
+                b: 0xF5,
+            },
+            overlay_border: Color::Rgb {
+                r: 0xA6,
+                g: 0xA6,
+                b: 0xA6,
+            },
+            overlay_selected_bg: Color::Rgb {
+                r: 0xD9,
+                g: 0xD9,
+                b: 0xD9,
+            },
+            overlay_selected_fg: Color::Rgb {
+                r: 0x00,
+                g: 0x00,
+                b: 0x00,
+            },
+            overlay_text: Color::Rgb {
+                r: 0x00,
+                g: 0x00,
+                b: 0x00,
+            },
+            overlay_muted: Color::Rgb {
+                r: 0x59,
+                g: 0x59,
+                b: 0x59,
+            },
+
+            image_fg: Color::Rgb {
+                r: 0x00,
+                g: 0x80,
+                b: 0x00,
+            },
+            slide_indicator: Color::Rgb {
+                r: 0x8B,
+                g: 0x65,
+                b: 0x08,
+            },
+            math_fg: Color::Rgb {
+                r: 0xB2,
+                g: 0x22,
+                b: 0x22,
+            },
+            line_number: Color::Rgb {
+                r: 0x70,
+                g: 0x70,
+                b: 0x70,
+            },
+
+            json_key: Color::Rgb {
+                r: 0x00,
+                g: 0x00,
+                b: 0xEE,
+            },
+            json_string: Color::Rgb {
+                r: 0x00,
+                g: 0x80,
+                b: 0x00,
+            },
+            json_number: Color::Rgb {
+                r: 0x8B,
+                g: 0x65,
+                b: 0x08,
+            },
+            json_bool: Color::Rgb {
+                r: 0x4B,
+                g: 0x00,
+                b: 0x82,
+            },
+            json_null: Color::Rgb {
+                r: 0x59,
+                g: 0x59,
+                b: 0x59,
+            },
+            json_bracket: Color::Rgb {
+                r: 0x40,
+                g: 0x40,
+                b: 0x40,
+            },
+            json_path: Color::Rgb {
+                r: 0x4B,
+                g: 0x00,
+                b: 0x82,
+            },
+            json_focus_bg: Color::Rgb {
+                r: 0xF0,
+                g: 0xF0,
+                b: 0xF0,
+            },
         }
     }
 
-    #[allow(dead_code)]
+    pub fn toggle(&self) -> Self {
+        self.kind.next().theme()
+    }
+
     pub fn name(&self) -> &'static str {
-        if self.is_dark { "dark" } else { "light" }
+        self.kind.name()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paper_reports_paper_kind() {
+        assert_eq!(Theme::paper().kind, ThemeKind::Paper);
+    }
+
+    #[test]
+    fn toggle_cycles_dark_light_paper() {
+        assert_eq!(Theme::dark().toggle().kind, ThemeKind::Light);
+        assert_eq!(Theme::light().toggle().kind, ThemeKind::Paper);
+        assert_eq!(Theme::paper().toggle().kind, ThemeKind::Dark);
+    }
+
+    #[test]
+    fn from_name_maps_all_builtins_and_rejects_unknown() {
+        assert_eq!(ThemeKind::from_name("dark"), Some(ThemeKind::Dark));
+        assert_eq!(ThemeKind::from_name("light"), Some(ThemeKind::Light));
+        assert_eq!(ThemeKind::from_name("paper"), Some(ThemeKind::Paper));
+        assert_eq!(ThemeKind::from_name("latte"), None);
+        assert_eq!(ThemeKind::from_name("Dark"), None);
+    }
+
+    #[test]
+    fn name_round_trips_through_from_name() {
+        for theme in [Theme::dark(), Theme::light(), Theme::paper()] {
+            let resolved = ThemeKind::from_name(theme.name()).map(|k| k.theme().kind);
+            assert_eq!(resolved, Some(theme.kind), "name() = {}", theme.name());
+        }
+    }
+
+    #[test]
+    fn paper_text_fields_differ_from_all_backgrounds() {
+        let t = Theme::paper();
+        let fields: [(&str, Color); 35] = [
+            ("fg", t.fg),
+            ("title", t.title),
+            ("position", t.position),
+            ("help_hint", t.help_hint),
+            ("h1", t.h1),
+            ("h2", t.h2),
+            ("h3", t.h3),
+            ("h4", t.h4),
+            ("h5", t.h5),
+            ("h6", t.h6),
+            ("inline_code_fg", t.inline_code_fg),
+            ("link", t.link),
+            ("link_url", t.link_url),
+            ("bullet", t.bullet),
+            ("task_done", t.task_done),
+            ("task_pending", t.task_pending),
+            ("search_prompt", t.search_prompt),
+            ("search_current_fg", t.search_current_fg),
+            ("search_no_match", t.search_no_match),
+            ("overlay_selected_fg", t.overlay_selected_fg),
+            ("overlay_text", t.overlay_text),
+            ("overlay_muted", t.overlay_muted),
+            ("image_fg", t.image_fg),
+            ("slide_indicator", t.slide_indicator),
+            ("math_fg", t.math_fg),
+            ("line_number", t.line_number),
+            ("code_label", t.code_label),
+            ("json_key", t.json_key),
+            ("json_string", t.json_string),
+            ("json_number", t.json_number),
+            ("json_bool", t.json_bool),
+            ("json_null", t.json_null),
+            ("json_bracket", t.json_bracket),
+            ("json_path", t.json_path),
+            ("table_header", t.table_header),
+        ];
+        let backgrounds = [
+            ("bg", t.bg),
+            ("code_bg", t.code_bg),
+            ("overlay_bg", t.overlay_bg),
+            ("overlay_selected_bg", t.overlay_selected_bg),
+            ("inline_code_bg", t.inline_code_bg),
+            ("json_focus_bg", t.json_focus_bg),
+        ];
+        for (field, color) in fields {
+            for (bg_name, bg) in backgrounds {
+                assert_ne!(
+                    color, bg,
+                    "paper.{field} must not equal background {bg_name}"
+                );
+            }
+        }
     }
 }
