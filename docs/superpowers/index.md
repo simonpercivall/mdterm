@@ -4,7 +4,7 @@ PRDs, specs, and plans for this fork, newest first.
 
 ### 2026-08-17
 
-[ ] Paper theme
+[x] Paper theme
 : Spec: [paper-theme](./specs/2026-08-17-paper-theme-design.md)
 : Third built-in theme for mdterm — white background, black text, print-classic
   accent palette (navy/indigo/forest/goldenrod/firebrick). Adds `ThemeKind` with a

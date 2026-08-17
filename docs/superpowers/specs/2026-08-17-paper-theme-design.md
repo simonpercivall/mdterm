@@ -1,7 +1,8 @@
 # Paper theme — design
 
 - **Date:** 2026-08-17
-- **Status:** Approved; amended after second-opinion review; not yet implemented
+- **Status:** Implemented on `paper-theme`; implementation reviewed (0 major
+  findings), review fixes folded in
 - **Branch:** `paper-theme`
 
 ## Problem
@@ -150,20 +151,21 @@ state for `true`); they don't share a line.
 
 ## Image pre-render invalidation
 
-Cached image pre-renders (half-block, sixel) bake transparency against the theme
-`bg` at render time, and the cache is invalidated only when `content_width`
-changes (`image.rs` `queue_pre_render` early-return; width check in
-`queue_all_pre_renders`). Today's dark↔light toggle already carries this artifact;
-on paper it becomes glaring — transparent PNGs keep dark fringes on a white page,
-and half-block is the universal fallback protocol.
+Sixel pre-renders bake transparency against the theme `bg` at render time, and the
+cache was invalidated only when `content_width` changed. Today's dark↔light toggle
+already carries this artifact; on paper it becomes glaring — transparent PNGs keep
+dark fringes on a white page. (Half-block — the universal fallback — blends alpha
+at *draw* time against the live bg, and kitty/iTerm2/Terminology never composite;
+their caches carry no baked bg. Implementation review corrected an earlier draft
+of this section that claimed half-block bakes at pre-render.)
 
-Fix rides along: invalidate pre-render caches when `bg` changes, mirroring the
-existing width-change branch — including the **mpsc channel replacement**, not
-just the cache `.clear()`s: `poll_pre_rendered` filters stale in-flight results by
-`content_width` only, and width doesn't change on a toggle, so an in-flight render
-baked against the old bg would pass the filter and land in the cache. Small,
-contained in `image.rs`, and the cycle is this theme's headline interaction — it
-should not ship with a known visual artifact.
+Fix rides along: on a `bg` change, drop the sixel cache, clear in-flight tracking,
+and replace the mpsc render channel — `poll_pre_rendered` filters stale in-flight
+results by `content_width` only, and width doesn't change on a toggle, so an
+in-flight render baked against the old bg would otherwise pass the filter and land
+in the cache; the channel swap makes its send fail silently on the orphaned
+channel. The other protocol caches survive a bg change, avoiding a needless
+reload flash. Full-cache invalidation stays tied to `content_width` changes.
 
 ## Error handling
 

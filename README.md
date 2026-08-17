@@ -139,7 +139,7 @@ Arguments:
   [FILES]...               Markdown file(s) to view
 
 Options:
-  -T, --theme <THEME>      Theme: dark, light, or paper
+  -T, --theme <THEME>      Theme [possible values: dark, light, paper]
   -w, --width <WIDTH>      Display width override (0 = auto)
   -s, --slides             Slide mode (--- as slide separators)
   -l, --line-numbers       Show line numbers in code blocks
