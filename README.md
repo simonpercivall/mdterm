@@ -31,7 +31,7 @@ A terminal-based Markdown viewer written in Rust. Renders Markdown files with sy
 - **Stdin support** — Pipe markdown from any command: `curl ... | mdterm`
 - **Multiple files** — `mdterm a.md b.md`, switch with `Tab` / `Shift+Tab`
 - **HTML export** — `--export html` outputs themed, self-contained HTML
-- **Dark/light themes** — Toggle with `t`, or set via `--theme` / config file
+- **Themes** — dark, light, and paper (white background, black text); cycle with `t`, or set via `--theme` / config file
 - **Line numbers** — Toggle with `l` for code blocks
 - **Config file** — `~/.config/mdterm/config.toml` for persistent preferences
 - **Word wrapping** — Responsive re-wrapping on terminal resize
@@ -55,7 +55,7 @@ mdterm data.json                    # view a JSON file
 cat README.md | mdterm              # read from stdin
 mdterm --slides deck.md             # slide mode
 mdterm --export html doc.md > out.html  # export to HTML
-mdterm --theme light README.md      # light theme
+mdterm --theme paper README.md      # paper theme (white background)
 mdterm -l README.md                 # line numbers in code blocks
 ```
 
@@ -98,7 +98,7 @@ mdterm README.md | less -R
 | `o` | Table of contents overlay |
 | `:` | Fuzzy heading search |
 | `f` | Link picker (open URLs / follow local links) |
-| `t` | Toggle dark/light theme |
+| `t` | Cycle theme (dark/light/paper) |
 | `l` | Toggle line numbers in code blocks |
 | Click heading | Copy heading section to clipboard |
 | Click list | Copy entire list to clipboard |
@@ -123,7 +123,7 @@ mdterm README.md | less -R
 Create `~/.config/mdterm/config.toml`:
 
 ```toml
-theme = "dark"          # "dark" or "light"
+theme = "dark"          # "dark", "light", or "paper"
 line_numbers = false     # show line numbers in code blocks
 width = 0               # display width (0 = auto)
 ```
@@ -139,7 +139,7 @@ Arguments:
   [FILES]...               Markdown file(s) to view
 
 Options:
-  -T, --theme <THEME>      Theme: dark or light
+  -T, --theme <THEME>      Theme: dark, light, or paper
   -w, --width <WIDTH>      Display width override (0 = auto)
   -s, --slides             Slide mode (--- as slide separators)
   -l, --line-numbers       Show line numbers in code blocks

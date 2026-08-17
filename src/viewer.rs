@@ -1630,6 +1630,7 @@ fn handle_normal(state: &mut ViewerState, code: KeyCode, mods: KeyModifiers) -> 
         KeyCode::Char('t') => {
             state.theme = state.theme.toggle();
             state.rebuild();
+            state.set_toast(format!("theme: {}", state.theme.name()));
         }
 
         // Line numbers toggle
@@ -1831,6 +1832,7 @@ fn handle_slide_keys(state: &mut ViewerState, code: KeyCode) -> bool {
         KeyCode::Char('t') => {
             state.theme = state.theme.toggle();
             state.rebuild();
+            state.set_toast(format!("theme: {}", state.theme.name()));
         }
         _ => {}
     }
@@ -3632,7 +3634,7 @@ pub(crate) fn help_sections() -> &'static [HelpSection] {
                 ("click", "Copy heading section, list, or code block"),
                 ("Y", "Copy full document to clipboard"),
                 ("c", "Copy nearest code block"),
-                ("t", "Toggle dark / light theme"),
+                ("t", "Cycle theme (dark/light/paper)"),
                 ("l", "Toggle line numbers"),
                 ("m", "Toggle mouse capture (for text select)"),
             ],
