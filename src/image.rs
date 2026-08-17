@@ -1159,11 +1159,13 @@ impl ImageCache {
     }
 
     /// Queue background pre-rendering for all loaded images that haven't been
-    /// pre-rendered yet. Clears caches when `content_width` or `bg` changes
-    /// (half-block/sixel renders bake transparency against `bg`, so a theme
-    /// switch leaves them stale).
+    /// pre-rendered yet. Clears all caches when `content_width` changes. On a
+    /// `bg` change (theme switch) only the sixel cache is dropped — sixel
+    /// pre-renders bake transparency against `bg`, while half-block blends at
+    /// draw time and kitty/iTerm2/Terminology never composite, so their caches
+    /// stay valid and avoid a reload flash.
     pub fn queue_all_pre_renders(&mut self, content_width: usize, bg: (u8, u8, u8)) {
-        if content_width != self.last_render_width || bg != self.last_render_bg {
+        if content_width != self.last_render_width {
             self.kitty_images.clear();
             self.kitty_unicode_images.clear();
             self.iterm2_images.clear();
@@ -1177,6 +1179,16 @@ impl ImageCache {
             self.render_receiver = render_receiver;
             self.render_in_flight.clear();
             self.last_render_width = content_width;
+            self.last_render_bg = bg;
+        } else if bg != self.last_render_bg {
+            self.sixel_images.clear();
+            // Swap the render channel so in-flight renders queued against the
+            // old bg can't deliver stale results (their sends fail silently on
+            // the orphaned channel).
+            let (render_sender, render_receiver) = mpsc::channel();
+            self.render_sender = render_sender;
+            self.render_receiver = render_receiver;
+            self.render_in_flight.clear();
             self.last_render_bg = bg;
         }
 
@@ -3305,28 +3317,47 @@ mod tests {
     // ── pre-render cache invalidation on theme bg change ─────────────────────
 
     #[test]
-    fn pre_render_caches_survive_same_bg_and_clear_on_bg_change() {
+    fn bg_change_drops_only_sixel_renders() {
         let mut cache = ImageCache::new();
         // Prime the width (first call always invalidates: width starts at 0).
         cache.queue_all_pre_renders(80, (30, 30, 46));
-        // Seed caches as if renders completed (None = encode-failed marker).
+        // Seed caches as if renders completed (None = encode-failed marker;
+        // half-block carries a real resized image).
         cache.kitty_images.insert("img".to_string(), None);
         cache.sixel_images.insert("img".to_string(), None);
         cache.iterm2_images.insert("img".to_string(), None);
         cache.terminology_images.insert("img".to_string(), None);
+        cache.halfblock_images.insert(
+            "img".to_string(),
+            HalfBlockImage {
+                cols: 4,
+                rows: 2,
+                resized: image::DynamicImage::new_rgb8(4, 4),
+            },
+        );
         cache.render_in_flight.insert("img".to_string());
         // Same width, same bg: nothing is invalidated.
         cache.queue_all_pre_renders(80, (30, 30, 46));
-        assert!(!cache.kitty_images.is_empty(), "same bg must keep renders");
-        assert!(!cache.sixel_images.is_empty());
+        assert!(!cache.sixel_images.is_empty(), "same bg must keep renders");
+        assert!(!cache.halfblock_images.is_empty());
         assert!(cache.render_in_flight.contains("img"));
-        // Same width, different bg: half-block/sixel renders were baked against
-        // the old bg, so every cache and any in-flight render must be dropped.
+        // Same width, different bg: only sixel pre-renders bake the bg
+        // (half-block blends at draw time; kitty/iTerm2/Terminology never
+        // composite), so only the sixel cache is dropped.
         cache.queue_all_pre_renders(80, (255, 255, 255));
-        assert!(cache.kitty_images.is_empty(), "bg change must drop renders");
-        assert!(cache.sixel_images.is_empty());
-        assert!(cache.iterm2_images.is_empty());
-        assert!(cache.terminology_images.is_empty());
+        assert!(
+            cache.sixel_images.is_empty(),
+            "bg change must drop sixel renders"
+        );
+        assert!(
+            !cache.halfblock_images.is_empty(),
+            "half-block has no baked bg"
+        );
+        assert!(!cache.kitty_images.is_empty());
+        assert!(!cache.iterm2_images.is_empty());
+        assert!(!cache.terminology_images.is_empty());
+        // In-flight renders were queued against the old bg; the channel swap
+        // drops their results, so they must re-queue.
         assert!(!cache.render_in_flight.contains("img"));
     }
 }

@@ -60,10 +60,14 @@ fn initial_theme(cli: Option<theme::ThemeKind>, config: &config::Config) -> them
         None => match theme::ThemeKind::from_name(&config.theme) {
             Some(kind) => kind.theme(),
             None => {
+                let expected = theme::ThemeKind::ALL
+                    .iter()
+                    .map(|kind| kind.name())
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 eprintln!(
-                    "mdterm: unknown theme '{}' in config, using dark \
-                     (expected dark, light or paper)",
-                    config.theme
+                    "mdterm: unknown theme '{}' in config, using dark (expected {})",
+                    config.theme, expected
                 );
                 theme::Theme::dark()
             }

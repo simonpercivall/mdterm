@@ -11,6 +11,9 @@ pub(crate) enum ThemeKind {
 }
 
 impl ThemeKind {
+    /// Every built-in theme, in cycle order.
+    pub(crate) const ALL: [ThemeKind; 3] = [Self::Dark, Self::Light, Self::Paper];
+
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         match name {
             "dark" => Some(Self::Dark),
@@ -36,7 +39,7 @@ impl ThemeKind {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Dark => "dark",
             Self::Light => "light",
