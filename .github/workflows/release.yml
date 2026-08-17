@@ -126,6 +126,9 @@ jobs:
     name: Publish to crates.io
     runs-on: ubuntu-latest
     needs: [build, changelog]
+    # Upstream only — forks have no CARGO_REGISTRY_TOKEN and the job
+    # would fail noisily next to a perfectly good release.
+    if: github.repository_owner == 'bahdotsh'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
