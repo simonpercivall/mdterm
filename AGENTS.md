@@ -16,7 +16,7 @@ cargo check              # type-check without building
 cargo clippy -- -D warnings  # lint (CI gate)
 cargo fmt                # format code (CI runs `cargo fmt --check`)
 cargo test               # run tests
-cargo test -- --ignored  # HTTP image-fetch tests (start a local server)
+cargo test -- --ignored  # HTTP image-fetch tests (each starts its own loopback server, and passes without testing anything if it can't bind)
 ```
 
 ## Architecture
