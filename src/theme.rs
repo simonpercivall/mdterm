@@ -3,10 +3,11 @@ use crossterm::style::Color;
 /// The built-in themes. Single source of theme *names*: clap's `-T` validation
 /// and config-file resolution both flow through here, so a theme name exists
 /// in exactly one place.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, clap::ValueEnum)]
 pub(crate) enum ThemeKind {
     Dark,
     Light,
+    #[default]
     Paper,
 }
 

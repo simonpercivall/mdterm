@@ -13,7 +13,7 @@ pub struct Config {
 }
 
 fn default_theme() -> String {
-    "dark".to_string()
+    crate::theme::ThemeKind::default().name().to_string()
 }
 
 impl Default for Config {

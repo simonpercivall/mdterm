@@ -134,14 +134,11 @@ state for `true`); they don't share a line.
 - Pressing `t` shows a toast naming the new theme ("theme: paper"), mirroring the
   `l` handler's "Line numbers ON" toast. `Theme::name()` (dead code today) becomes
   its caller.
-- CLI: `-T` accepts `dark|light|paper` only, validated by clap — a typo is a parse
-  error, not a silent dark fallback. The doc comment is just "Theme"; clap's
-  auto-generated `[possible values: …]` does the enumerating.
-- Config: `theme = "paper"` selects it. An unknown name in config warns on stderr
-  and falls back to dark — and the warning fires only when the config value is
-  actually used (passing `-T` silences it, since the config never reaches
-  resolution). Config remains a soft boundary so existing setups never break.
-  Values match exactly (lowercase), as today.
+- The CLI accepts `-T dark|light|paper`. Clap lists the choices in the help
+  text and rejects unknown names.
+- Paper is the default when the config file or its `theme` setting is absent.
+  Config values match exactly (lowercase). Passing `-T` bypasses config theme
+  validation.
 - Both `t` handler sites (normal mode, `viewer.rs:1630`; slide mode, `viewer.rs:1831`
   — normal delegates to it) call `theme.toggle()`, so changing `toggle()` to the
   cycle updates both with no viewer.rs logic edits. Help overlay text
@@ -170,8 +167,8 @@ reload flash. Full-cache invalidation stays tied to `content_width` changes.
 ## Error handling
 
 - Bad `-T` value: clap rejects it at argument parsing (exit with usage error).
-- Bad config theme (only when no `-T` override): `eprintln!` warning naming the
-  invalid value and the fallback, then dark. (Today this fails silently.)
+- An unknown config theme without a `-T` override triggers a warning on stderr
+  naming the invalid value and the fallback. mdterm uses paper.
 
 ## Known non-issues
 
@@ -215,8 +212,7 @@ fixed data, not logic.
 - `src/theme.rs` — `ThemeKind`, `paper()`, `toggle()` cycle, `name()`, `from_name`
 - `src/main.rs` — theme resolution via `ThemeKind` (clap `ValueEnum`), warning on
   bad config value when used
-- `src/config.rs` — unchanged (no schema change; the warning lives at resolution
-  in `main.rs`)
+- `src/config.rs` — uses the default `ThemeKind` for missing theme settings
 - `src/viewer.rs` — help overlay string ("Toggle dark / light theme" → cycle),
   theme toast on `t`
 - `src/image.rs` — invalidate pre-render caches on `bg` change
@@ -227,3 +223,9 @@ fixed data, not logic.
 Everything else (HTML export, JSON view, piped output) reads the theme through
 existing fields and needs no changes; image rendering needs only the cache
 invalidation above.
+
+## Decision log
+
+- 2026-12-22 — During implementation of the fork's new startup default, paper
+  replaced dark for missing and unknown theme settings. Both paths use
+  `ThemeKind::default()` so they stay in sync.

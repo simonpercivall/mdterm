@@ -52,24 +52,26 @@ struct Cli {
     no_color: bool,
 }
 
-/// Resolve the startup theme: a `-T` value wins; otherwise the config value,
-/// falling back to dark (with a warning) when it names no built-in theme.
+/// A CLI override bypasses config theme validation and its warning.
 fn initial_theme(cli: Option<theme::ThemeKind>, config: &config::Config) -> theme::Theme {
     match cli {
         Some(kind) => kind.theme(),
         None => match theme::ThemeKind::from_name(&config.theme) {
             Some(kind) => kind.theme(),
             None => {
+                let fallback = theme::ThemeKind::default();
                 let expected = theme::ThemeKind::ALL
                     .iter()
                     .map(|kind| kind.name())
                     .collect::<Vec<_>>()
                     .join(", ");
                 eprintln!(
-                    "mdterm: unknown theme '{}' in config, using dark (expected {})",
-                    config.theme, expected
+                    "mdterm: unknown theme '{}' in config, using {} (expected {})",
+                    config.theme,
+                    fallback.name(),
+                    expected
                 );
-                theme::Theme::dark()
+                fallback.theme()
             }
         },
     }
@@ -196,20 +198,29 @@ mod tests {
     }
 
     #[test]
+    fn paper_is_default_with_or_without_a_config_file() {
+        let partial: config::Config = toml::from_str("width = 80").unwrap();
+        for config in [config::Config::default(), partial] {
+            assert_eq!(config.theme, "paper");
+            assert_eq!(initial_theme(None, &config).name(), "paper");
+        }
+    }
+
+    #[test]
     fn cli_theme_overrides_config() {
-        let t = initial_theme(Some(ThemeKind::Paper), &config_with_theme("bogus"));
-        assert_eq!(t.name(), "paper");
+        let t = initial_theme(Some(ThemeKind::Light), &config_with_theme("dark"));
+        assert_eq!(t.name(), "light");
     }
 
     #[test]
-    fn unknown_config_theme_falls_back_to_dark() {
+    fn unknown_config_theme_falls_back_to_paper() {
         let t = initial_theme(None, &config_with_theme("latte"));
-        assert_eq!(t.name(), "dark");
+        assert_eq!(t.name(), "paper");
     }
 
     #[test]
-    fn config_paper_name_selects_paper() {
-        let t = initial_theme(None, &config_with_theme("paper"));
-        assert_eq!(t.name(), "paper");
+    fn config_dark_name_selects_dark() {
+        let t = initial_theme(None, &config_with_theme("dark"));
+        assert_eq!(t.name(), "dark");
     }
 }

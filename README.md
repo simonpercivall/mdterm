@@ -31,7 +31,7 @@ A terminal-based Markdown viewer written in Rust. Renders Markdown files with sy
 - **Stdin support** — Pipe markdown from any command: `curl ... | mdterm`
 - **Multiple files** — `mdterm a.md b.md`, switch with `Tab` / `Shift+Tab`
 - **HTML export** — `--export html` outputs themed, self-contained HTML
-- **Themes** — dark, light, and paper (white background, black text); cycle with `t`, or set via `--theme` / config file
+- **Themes** — Paper (white background, black text) is the default. Cycle through paper, dark, and light with `t`, or set a theme with `--theme` or the config file.
 - **Line numbers** — Toggle with `l` for code blocks
 - **Config file** — `~/.config/mdterm/config.toml` for persistent preferences
 - **Word wrapping** — Responsive re-wrapping on terminal resize
@@ -55,7 +55,7 @@ mdterm data.json                    # view a JSON file
 cat README.md | mdterm              # read from stdin
 mdterm --slides deck.md             # slide mode
 mdterm --export html doc.md > out.html  # export to HTML
-mdterm --theme paper README.md      # paper theme (white background)
+mdterm --theme dark README.md       # override the default paper theme
 mdterm -l README.md                 # line numbers in code blocks
 ```
 
@@ -123,7 +123,7 @@ mdterm README.md | less -R
 Create `~/.config/mdterm/config.toml`:
 
 ```toml
-theme = "dark"          # "dark", "light", or "paper"
+theme = "paper"         # "paper" (default), "dark", or "light"
 line_numbers = false     # show line numbers in code blocks
 width = 0               # display width (0 = auto)
 ```
