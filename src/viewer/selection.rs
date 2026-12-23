@@ -3,7 +3,7 @@ use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use crate::style::Line;
+use crate::style::{Line, LineMeta};
 
 /// A cell in the wrapped document, independent of scrolling and the viewer frame.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -89,10 +89,20 @@ impl Selection {
     pub fn text(&self, lines: &[Line]) -> String {
         let mut text = String::new();
         let selected = &lines[self.start.line..=self.end.line];
+        let mut first = true;
         for (i, line) in selected.iter().enumerate() {
-            if i != 0 {
+            // A narrow pane can wrap the right border onto a row of its own.
+            // Real blank code lines retain CodeContent on their first row.
+            if matches!(line.meta, LineMeta::None)
+                && !line.spans.is_empty()
+                && line.spans.iter().all(|span| span.style.code_frame)
+            {
+                continue;
+            }
+            if !first {
                 text.push('\n');
             }
+            first = false;
             if let Some(range) = self.characters(self.start.line + i, line) {
                 let chars = line.spans.iter().flat_map(|span| span.text.chars());
                 text.extend(chars.skip(range.start).take(range.len()));

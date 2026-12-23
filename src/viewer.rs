@@ -942,10 +942,15 @@ impl ViewerState {
         })
     }
 
-    fn update_drag_after_scroll(&mut self, previous_slide: usize, mouse: event::MouseEvent) {
+    fn update_drag_after_scroll(
+        &mut self,
+        previous_slide: usize,
+        previous_offset: usize,
+        mouse: event::MouseEvent,
+    ) {
         if self.current_slide != previous_slide {
             self.gesture = Gesture::Idle;
-        } else if matches!(self.gesture, Gesture::Dragging { .. }) {
+        } else if self.offset != previous_offset && !matches!(self.gesture, Gesture::Idle) {
             self.gesture
                 .drag_to(self.drag_target(mouse.row as usize, mouse.column as usize));
         }
@@ -1002,6 +1007,28 @@ impl ViewerState {
             col += span_len;
         }
         None
+    }
+
+    fn highlighted_spans(&self, index: usize) -> std::borrow::Cow<'_, [StyledSpan]> {
+        let line = &self.wrapped[index];
+        let mut highlights = if self.slide_mode {
+            vec![]
+        } else {
+            self.search.highlights_for_line(index)
+        };
+        if let Some(range) = self
+            .gesture
+            .selection()
+            .and_then(|s| s.characters(index, line))
+        {
+            // Selection takes precedence over overlapping search matches.
+            highlights.insert(0, (range.start, range.end, Highlight::Selection));
+        }
+        if highlights.is_empty() {
+            std::borrow::Cow::Borrowed(&line.spans)
+        } else {
+            std::borrow::Cow::Owned(apply_highlights(&line.spans, &highlights, &self.theme))
+        }
     }
 
     fn lines_to_text(&self, start: usize, end: usize) -> String {
@@ -1171,7 +1198,7 @@ fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
                         state.offset = (state.offset + 3).min(max);
                     }
                 }
-                state.update_drag_after_scroll(prev_slide, me);
+                state.update_drag_after_scroll(prev_slide, prev_offset, me);
                 if state.offset != prev_offset
                     || state.current_slide != prev_slide
                     || state.help_scroll != prev_help
@@ -1204,7 +1231,7 @@ fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
                         state.offset = state.offset.saturating_sub(3);
                     }
                 }
-                state.update_drag_after_scroll(prev_slide, me);
+                state.update_drag_after_scroll(prev_slide, prev_offset, me);
                 if state.offset != prev_offset
                     || state.current_slide != prev_slide
                     || state.help_scroll != prev_help
@@ -1230,22 +1257,7 @@ fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
                 state.dirty = true;
             }
             MouseEventKind::Up(MouseButton::Left) if !matches!(state.gesture, Gesture::Idle) => {
-                let row = me.row as usize;
-                let column = me.column as usize;
-                let mut gesture = std::mem::take(&mut state.gesture);
-                if matches!(gesture, Gesture::Pressed(start) if Some(start) == state.mouse_cell(row, column))
-                {
-                    handle_click(state, row, column);
-                } else {
-                    gesture.drag_to(state.drag_target(row, column));
-                    if let Some(selection) = gesture.selection() {
-                        let text = selection.text(&state.wrapped);
-                        if !text.trim().is_empty() {
-                            state.set_toast(copy_message(&text, "Selection copied"));
-                        }
-                    }
-                    state.dirty = true;
-                }
+                handle_left_release(state, me.row as usize, me.column as usize, copy_message);
             }
             MouseEventKind::Moved if state.mode == ViewMode::Normal => {
                 let on_link = state
@@ -1279,6 +1291,28 @@ fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
         _ => {}
     }
     false
+}
+
+fn handle_left_release(
+    state: &mut ViewerState,
+    row: usize,
+    column: usize,
+    copy: impl FnOnce(&str, &str) -> String,
+) {
+    let mut gesture = std::mem::take(&mut state.gesture);
+    if matches!(gesture, Gesture::Pressed(start) if Some(start) == state.mouse_cell(row, column)) {
+        handle_click(state, row, column);
+        return;
+    }
+
+    gesture.drag_to(state.drag_target(row, column));
+    if let Some(selection) = gesture.selection() {
+        let text = selection.text(&state.wrapped);
+        if !text.trim().is_empty() {
+            state.set_toast(copy(&text, "Selection copied"));
+        }
+    }
+    state.dirty = true;
 }
 
 // Wait for release so a drag can start on a link, copy target, or checkbox.
@@ -2529,7 +2563,6 @@ fn render_frame(stdout: &mut io::Stdout, state: &mut ViewerState) -> io::Result<
     let visible = state.visible_lines();
     let slide_start = visible.start;
     let slide_end = visible.end;
-    let selection = state.gesture.selection();
 
     // Scrollbar
     let total = state.wrapped.len();
@@ -2677,28 +2710,9 @@ fn render_frame(stdout: &mut io::Stdout, state: &mut ViewerState) -> io::Result<
                     queue!(stdout, SetBackgroundColor(line_bg))?;
                 }
 
-                let mut highlights = if !state.slide_mode {
-                    state.search.highlights_for_line(line_idx)
-                } else {
-                    vec![]
-                };
-                if let Some(range) = selection
-                    .as_ref()
-                    .and_then(|s| s.characters(line_idx, line))
-                {
-                    // Selection takes precedence over overlapping search matches.
-                    highlights.insert(0, (range.start, range.end, Highlight::Selection));
-                }
-                let highlighted;
-                let spans: &[StyledSpan] = if highlights.is_empty() {
-                    &line.spans
-                } else {
-                    highlighted = apply_highlights(&line.spans, &highlights, theme);
-                    &highlighted
-                };
-
+                let spans = state.highlighted_spans(line_idx);
                 let mut col = 0;
-                for span in spans {
+                for span in spans.iter() {
                     write_span(stdout, span, Some(line_bg))?;
                     col += UnicodeWidthStr::width(span.text.as_str());
                 }
@@ -4407,6 +4421,83 @@ mod tests {
             drag(&mut state, (2, row), (75, row + 1)),
             "first │\n  second"
         );
+    }
+
+    #[test]
+    fn drag_across_wrapped_code_borders_preserves_only_real_blank_lines() {
+        let (lines, _) = crate::markdown::render(
+            "```\nfirst\nsecond\n\nthird\n```\n",
+            36,
+            &Theme::dark(),
+            false,
+        );
+        let mut state = make_state_with_lines(wrap_lines(&lines, 36));
+        let row = |text: &str| {
+            state
+                .wrapped
+                .iter()
+                .position(|l| l.spans.iter().any(|s| s.text == text))
+                .unwrap() as u16
+                + 1
+        };
+        let first = row("first");
+        let third = row("third");
+        assert_eq!(
+            drag(&mut state, (6, first), (10, third)),
+            "first\nsecond\n\nthird"
+        );
+    }
+
+    #[test]
+    fn selection_after_a_tab_uses_rendered_columns_and_block_copy_keeps_tabs() {
+        let (lines, doc) =
+            crate::markdown::render("```\n\tvalue\n```\n", 76, &Theme::dark(), false);
+        assert_eq!(doc.code_blocks[0].content, "\tvalue\n");
+        let mut state = make_state_with_lines(lines);
+        let row = state
+            .wrapped
+            .iter()
+            .position(|l| l.spans.iter().any(|s| s.text.contains("value")))
+            .unwrap() as u16
+            + 1;
+        assert_eq!(drag(&mut state, (10, row), (14, row)), "value");
+    }
+
+    #[test]
+    fn press_then_scroll_highlights_and_copies_once_on_release() {
+        let mut state = make_state_with_lines(
+            (0..10)
+                .map(|i| line(vec![span(&format!("row {i}"), None)]))
+                .collect(),
+        );
+        state.rows = 6;
+        state.search.input_buf = "row".into();
+        state.search.execute(&state.wrapped);
+        handle_event(
+            &mut state,
+            mouse(MouseEventKind::Down(MouseButton::Left), 3, 1),
+        );
+        handle_event(&mut state, mouse(MouseEventKind::ScrollDown, 3, 1));
+        let highlighted = (0..=3)
+            .map(|i| {
+                state
+                    .highlighted_spans(i)
+                    .iter()
+                    .filter(|s| s.style.reverse)
+                    .map(|s| s.text.as_str())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(highlighted, "ow 0\nrow 1\nrow 2\nro");
+        let mut copies = Vec::new();
+        handle_left_release(&mut state, 1, 3, |text, success| {
+            copies.push(text.to_string());
+            success.to_string()
+        });
+        assert_eq!(copies, [highlighted]);
+        assert!(matches!(state.gesture, Gesture::Idle));
+        assert!(state.highlighted_spans(3).iter().all(|s| !s.style.reverse));
     }
 
     #[test]

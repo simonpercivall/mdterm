@@ -175,9 +175,15 @@ impl<'a> Renderer<'a> {
         style
     }
 
+    // Literal tabs move the terminal cursor independently of our column count.
+    // Use fixed-width indentation for display and keep the raw code for block copy.
+    fn display_text(text: &str) -> String {
+        text.replace('\t', "    ")
+    }
+
     fn push_span(&mut self, text: &str, style: Style) {
         self.current_spans.push(StyledSpan {
-            text: text.to_string(),
+            text: Self::display_text(text),
             style,
         });
     }
@@ -251,6 +257,11 @@ impl<'a> Renderer<'a> {
             return;
         }
 
+        let code = if code.contains('\t') {
+            Self::display_text(&code)
+        } else {
+            code
+        };
         let syntax = if lang.is_empty() {
             self.syntax_set.find_syntax_plain_text()
         } else {
@@ -1051,7 +1062,7 @@ impl<'a> Renderer<'a> {
                         style.link_url = Some(self.link_url.clone());
                     }
                     self.table_cell_spans.push(StyledSpan {
-                        text: text.to_string(),
+                        text: Self::display_text(&text),
                         style,
                     });
                 } else if self.in_code_block {
@@ -1094,7 +1105,7 @@ impl<'a> Renderer<'a> {
                         style: tick_style.clone(),
                     });
                     self.table_cell_spans.push(StyledSpan {
-                        text: code.to_string(),
+                        text: Self::display_text(&code),
                         style: code_style,
                     });
                     self.table_cell_spans.push(StyledSpan {
