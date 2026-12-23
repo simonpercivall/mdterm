@@ -1,3 +1,5 @@
+mod selection;
+
 use std::io::{self, Write};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -16,6 +18,7 @@ use crossterm::{
     },
 };
 
+use selection::{Cell, Gesture};
 use unicode_width::UnicodeWidthStr;
 
 use crate::markdown::SyntectRes;
@@ -353,6 +356,7 @@ struct ViewerState {
 
     // Whether mouse capture is currently enabled
     mouse_captured: bool,
+    gesture: Gesture,
 
     // Whether the cursor is currently over a clickable element (link or code block)
     cursor_on_clickable: bool,
@@ -443,6 +447,7 @@ impl ViewerState {
             fast_scrolling: false,
             dirty: true,
             mouse_captured: true,
+            gesture: Gesture::Idle,
             cursor_on_clickable: false,
             list_contents: std::collections::HashMap::new(),
             nav_history: Vec::new(),
@@ -603,6 +608,8 @@ impl ViewerState {
     /// TOC, links, slide boundaries, and search indices. Called after rebuild()
     /// and whenever new image fetches complete (without re-parsing markdown).
     fn finalize_layout(&mut self) {
+        // Reflow invalidates the document cells under a held mouse button.
+        self.gesture = Gesture::Idle;
         let cw = self.content_width();
 
         // Adjust image placeholder rows to match actual image aspect ratio.
@@ -905,16 +912,63 @@ impl ViewerState {
         self.set_toast(label);
     }
 
-    /// Returns the wrapped-line index for a given terminal row, if it maps to content.
-    fn line_idx_at_row(&self, term_row: usize) -> Option<usize> {
-        if term_row < 1 {
-            return None; // row 0 is the title bar
-        }
-        let idx = self.offset + (term_row - 1);
-        if idx < self.wrapped.len() {
-            Some(idx)
+    fn visible_lines(&self) -> std::ops::Range<usize> {
+        let (start, end) = if self.slide_mode {
+            let start = self
+                .slide_boundaries
+                .get(self.current_slide)
+                .copied()
+                .unwrap_or(0);
+            let end = self
+                .slide_boundaries
+                .get(self.current_slide + 1)
+                .copied()
+                .unwrap_or(self.wrapped.len());
+            (start, end)
         } else {
-            None
+            (self.offset, self.wrapped.len())
+        };
+        start..end.min(start + self.viewport())
+    }
+
+    fn line_idx_at_row(&self, term_row: usize) -> Option<usize> {
+        self.visible_lines().nth(term_row.checked_sub(1)?)
+    }
+
+    fn mouse_cell(&self, row: usize, column: usize) -> Option<Cell> {
+        Some(Cell {
+            line: self.line_idx_at_row(row)?,
+            column: column.checked_sub(Self::GUTTER_COLS)?,
+        })
+    }
+
+    fn update_drag_after_scroll(&mut self, previous_slide: usize, mouse: event::MouseEvent) {
+        if self.current_slide != previous_slide {
+            self.gesture = Gesture::Idle;
+        } else if matches!(self.gesture, Gesture::Dragging { .. }) {
+            self.gesture
+                .drag_to(self.drag_target(mouse.row as usize, mouse.column as usize));
+        }
+    }
+
+    fn drag_target(&self, row: usize, column: usize) -> Cell {
+        // A gesture starts on a visible line and is cancelled on reflow.
+        let visible = self.visible_lines();
+        if row == 0 {
+            Cell {
+                line: visible.start,
+                column: 0,
+            }
+        } else if row > visible.len() {
+            Cell {
+                line: visible.end - 1,
+                column: usize::MAX,
+            }
+        } else {
+            Cell {
+                line: visible.start + row - 1,
+                column: column.saturating_sub(Self::GUTTER_COLS),
+            }
         }
     }
 
@@ -936,32 +990,9 @@ impl ViewerState {
 
     /// Returns the link URL at the given terminal (row, col), if any.
     fn link_at_position(&self, term_row: usize, term_col: usize) -> Option<&str> {
-        // Row 0 is the title bar; content starts at row 1.
-        if term_row < 1 || term_col < Self::GUTTER_COLS {
-            return None;
-        }
-        let content_col = term_col - Self::GUTTER_COLS;
-        let (line_idx, slide_end) = if self.slide_mode {
-            let start = self
-                .slide_boundaries
-                .get(self.current_slide)
-                .copied()
-                .unwrap_or(0);
-            let end = self
-                .slide_boundaries
-                .get(self.current_slide + 1)
-                .copied()
-                .unwrap_or(self.wrapped.len());
-            (start + (term_row - 1), end)
-        } else {
-            (self.offset + (term_row - 1), usize::MAX)
-        };
-
-        // Don't resolve links past the current slide boundary.
-        if line_idx >= slide_end {
-            return None;
-        }
-        let line = self.wrapped.get(line_idx)?;
+        let cell = self.mouse_cell(term_row, term_col)?;
+        let content_col = cell.column;
+        let line = &self.wrapped[cell.line];
         let mut col = 0;
         for span in &line.spans {
             let span_len = UnicodeWidthStr::width(span.text.as_str());
@@ -993,6 +1024,10 @@ impl ViewerState {
 fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
     match ev {
         Event::Key(ke) if ke.kind == KeyEventKind::Press => {
+            if !matches!(state.gesture, Gesture::Idle) {
+                state.gesture = Gesture::Idle;
+                state.dirty = true;
+            }
             if ke.code == KeyCode::Char('c') && ke.modifiers.contains(KeyModifiers::CONTROL) {
                 return true;
             }
@@ -1136,6 +1171,7 @@ fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
                         state.offset = (state.offset + 3).min(max);
                     }
                 }
+                state.update_drag_after_scroll(prev_slide, me);
                 if state.offset != prev_offset
                     || state.current_slide != prev_slide
                     || state.help_scroll != prev_help
@@ -1168,6 +1204,7 @@ fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
                         state.offset = state.offset.saturating_sub(3);
                     }
                 }
+                state.update_drag_after_scroll(prev_slide, me);
                 if state.offset != prev_offset
                     || state.current_slide != prev_slide
                     || state.help_scroll != prev_help
@@ -1178,52 +1215,36 @@ fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
                 }
             }
             MouseEventKind::Down(MouseButton::Left) if state.mode == ViewMode::Normal => {
+                if state.toast.take().is_some() || matches!(state.gesture, Gesture::Dragging { .. })
+                {
+                    state.dirty = true;
+                }
+                state.gesture = state
+                    .mouse_cell(me.row as usize, me.column as usize)
+                    .map_or(Gesture::Idle, Gesture::Pressed);
+            }
+            MouseEventKind::Drag(MouseButton::Left) if !matches!(state.gesture, Gesture::Idle) => {
+                state
+                    .gesture
+                    .drag_to(state.drag_target(me.row as usize, me.column as usize));
                 state.dirty = true;
-                if let Some(url) = state
-                    .link_at_position(me.row as usize, me.column as usize)
-                    .map(String::from)
+            }
+            MouseEventKind::Up(MouseButton::Left) if !matches!(state.gesture, Gesture::Idle) => {
+                let row = me.row as usize;
+                let column = me.column as usize;
+                let mut gesture = std::mem::take(&mut state.gesture);
+                if matches!(gesture, Gesture::Pressed(start) if Some(start) == state.mouse_cell(row, column))
                 {
-                    dispatch_link(state, &url);
-                } else if let Some(line_idx) = state.line_idx_at_row(me.row as usize)
-                    && let Some(line) = state.wrapped.get(line_idx)
-                {
-                    match line.meta {
-                        LineMeta::CodeContent { block_id, .. } => {
-                            if let Some(block) = state.doc_info.code_blocks.get(block_id)
-                                && copy_to_clipboard(&block.content).is_ok()
-                            {
-                                state.set_toast("Code block copied");
-                            }
+                    handle_click(state, row, column);
+                } else {
+                    gesture.drag_to(state.drag_target(row, column));
+                    if let Some(selection) = gesture.selection() {
+                        let text = selection.text(&state.wrapped);
+                        if !text.trim().is_empty() {
+                            state.set_toast(copy_message(&text, "Selection copied"));
                         }
-                        LineMeta::Heading { .. } => {
-                            if let Some(entry) = state.toc_entry_for_line(line_idx) {
-                                let text = entry.content.clone();
-                                let label = if entry.text.chars().count() > 30 {
-                                    let truncated: String = entry.text.chars().take(27).collect();
-                                    format!("{}...", truncated)
-                                } else {
-                                    entry.text.clone()
-                                };
-                                if copy_to_clipboard(&text).is_ok() {
-                                    state.set_toast(format!("Copied: {}", label));
-                                }
-                            }
-                        }
-                        LineMeta::ListItem { list_id } => {
-                            let text = state.list_text(list_id);
-                            if copy_to_clipboard(&text).is_ok() {
-                                state.set_toast("List copied");
-                            }
-                        }
-                        LineMeta::TaskItem {
-                            checked,
-                            bracket_offset,
-                            ..
-                        } => {
-                            state.toggle_task(bracket_offset, checked);
-                        }
-                        _ => {}
                     }
+                    state.dirty = true;
                 }
             }
             MouseEventKind::Moved if state.mode == ViewMode::Normal => {
@@ -1258,6 +1279,47 @@ fn handle_event(state: &mut ViewerState, ev: Event) -> bool {
         _ => {}
     }
     false
+}
+
+// Wait for release so a drag can start on a link, copy target, or checkbox.
+fn handle_click(state: &mut ViewerState, row: usize, column: usize) {
+    state.dirty = true;
+    if let Some(url) = state.link_at_position(row, column).map(String::from) {
+        dispatch_link(state, &url);
+    } else if let Some(line_idx) = state.line_idx_at_row(row)
+        && let Some(line) = state.wrapped.get(line_idx)
+    {
+        match line.meta {
+            LineMeta::CodeContent { block_id, .. } => {
+                if let Some(block) = state.doc_info.code_blocks.get(block_id) {
+                    state.set_toast(copy_message(&block.content, "Code block copied"));
+                }
+            }
+            LineMeta::Heading { .. } => {
+                if let Some(entry) = state.toc_entry_for_line(line_idx) {
+                    let label = if entry.text.chars().count() > 30 {
+                        let truncated: String = entry.text.chars().take(27).collect();
+                        format!("{}...", truncated)
+                    } else {
+                        entry.text.clone()
+                    };
+                    state.set_toast(copy_message(&entry.content, &format!("Copied: {label}")));
+                }
+            }
+            LineMeta::ListItem { list_id } => {
+                let text = state.list_text(list_id);
+                state.set_toast(copy_message(&text, "List copied"));
+            }
+            LineMeta::TaskItem {
+                checked,
+                bracket_offset,
+                ..
+            } => {
+                state.toggle_task(bracket_offset, checked);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Returns true if the key was consumed by JSON interactive navigation.
@@ -1721,18 +1783,15 @@ fn handle_normal(state: &mut ViewerState, code: KeyCode, mods: KeyModifiers) -> 
         // Copy full document
         KeyCode::Char('Y') => {
             let text = state.full_text();
-            if copy_to_clipboard(&text).is_ok() {
-                state.set_toast("Document copied");
-            }
+            state.set_toast(copy_message(&text, "Document copied"));
         }
 
         // Code block copy
         KeyCode::Char('c') => {
             if let Some(block_id) = state.find_code_block_at_offset()
                 && let Some(block) = state.doc_info.code_blocks.get(block_id)
-                && copy_to_clipboard(&block.content).is_ok()
             {
-                state.set_toast("Code block copied");
+                state.set_toast(copy_message(&block.content, "Code block copied"));
             }
         }
 
@@ -2323,12 +2382,19 @@ impl SearchState {
         self.current_idx = 0;
     }
 
-    fn highlights_for_line(&self, line_idx: usize) -> Vec<(usize, usize, bool)> {
+    fn highlights_for_line(&self, line_idx: usize) -> Vec<(usize, usize, Highlight)> {
         self.matches
             .iter()
             .enumerate()
             .filter(|(_, m)| m.line == line_idx)
-            .map(|(i, m)| (m.start, m.end, i == self.current_idx))
+            .map(|(i, m)| {
+                let kind = if i == self.current_idx {
+                    Highlight::CurrentMatch
+                } else {
+                    Highlight::Match
+                };
+                (m.start, m.end, kind)
+            })
             .collect()
     }
 }
@@ -2401,6 +2467,13 @@ fn run_clipboard_cmd(cmd: &str, args: &[&str], text: &str) -> io::Result<()> {
     }
 }
 
+fn copy_message(text: &str, success: &str) -> String {
+    match copy_to_clipboard(text) {
+        Ok(()) => success.to_owned(),
+        Err(_) => "Copy failed".to_owned(),
+    }
+}
+
 fn copy_to_clipboard(text: &str) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
@@ -2453,25 +2526,10 @@ fn render_frame(stdout: &mut io::Stdout, state: &mut ViewerState) -> io::Result<
         }
     }
 
-    // Determine the line range visible in the current slide (or the full
-    // document when slide mode is off).  `slide_start` replaces the per-row
-    // boundary lookups, and `slide_end` gates every `wrapped.get()` so content
-    // from the next slide never bleeds into the viewport.
-    let (slide_start, slide_end) = if state.slide_mode {
-        let start = state
-            .slide_boundaries
-            .get(state.current_slide)
-            .copied()
-            .unwrap_or(0);
-        let end = state
-            .slide_boundaries
-            .get(state.current_slide + 1)
-            .copied()
-            .unwrap_or(state.wrapped.len());
-        (start, end)
-    } else {
-        (state.offset, usize::MAX)
-    };
+    let visible = state.visible_lines();
+    let slide_start = visible.start;
+    let slide_end = visible.end;
+    let selection = state.gesture.selection();
 
     // Scrollbar
     let total = state.wrapped.len();
@@ -2619,16 +2677,23 @@ fn render_frame(stdout: &mut io::Stdout, state: &mut ViewerState) -> io::Result<
                     queue!(stdout, SetBackgroundColor(line_bg))?;
                 }
 
-                let highlights = if !state.slide_mode {
+                let mut highlights = if !state.slide_mode {
                     state.search.highlights_for_line(line_idx)
                 } else {
                     vec![]
                 };
+                if let Some(range) = selection
+                    .as_ref()
+                    .and_then(|s| s.characters(line_idx, line))
+                {
+                    // Selection takes precedence over overlapping search matches.
+                    highlights.insert(0, (range.start, range.end, Highlight::Selection));
+                }
                 let highlighted;
                 let spans: &[StyledSpan] = if highlights.is_empty() {
                     &line.spans
                 } else {
-                    highlighted = apply_search_highlights(&line.spans, &highlights, theme);
+                    highlighted = apply_highlights(&line.spans, &highlights, theme);
                     &highlighted
                 };
 
@@ -3019,7 +3084,7 @@ fn render_toast_overlay(stdout: &mut io::Stdout, state: &ViewerState) -> io::Res
         return Ok(());
     }
 
-    let label = format!(" \u{2713} {} ", msg); // ✓ prefix
+    let label = format!(" {msg} ");
     let label_len = label.chars().count();
     let box_w = label_len + 2; // │ + content + │
     let x_off = width.saturating_sub(box_w) / 2;
@@ -3628,12 +3693,13 @@ pub(crate) fn help_sections() -> &'static [HelpSection] {
         HelpSection {
             title: "Actions",
             entries: &[
+                ("drag", "Select text and copy on release"),
                 ("click", "Copy heading section, list, or code block"),
                 ("Y", "Copy full document to clipboard"),
                 ("c", "Copy nearest code block"),
                 ("t", "Cycle theme (dark/light/paper)"),
                 ("l", "Toggle line numbers"),
-                ("m", "Toggle mouse capture (for text select)"),
+                ("m", "Toggle mouse capture for terminal selection"),
             ],
         },
         HelpSection {
@@ -3847,15 +3913,18 @@ fn format_position(lines: &[Line], offset: usize, viewport: usize) -> String {
     }
 }
 
-fn apply_search_highlights(
+#[derive(Clone, Copy)]
+enum Highlight {
+    Match,
+    CurrentMatch,
+    Selection,
+}
+
+fn apply_highlights(
     spans: &[StyledSpan],
-    highlights: &[(usize, usize, bool)],
+    highlights: &[(usize, usize, Highlight)],
     theme: &Theme,
 ) -> Vec<StyledSpan> {
-    let match_bg = theme.search_match_bg;
-    let current_bg = theme.search_current_bg;
-    let current_fg = theme.search_current_fg;
-
     let mut result = Vec::new();
     let mut char_offset = 0;
 
@@ -3891,13 +3960,15 @@ fn apply_search_highlights(
                 .find(|(hs, he, _)| abs_pos >= *hs && abs_pos < *he);
 
             let mut style = span.style.clone();
-            if let Some(&(_, _, is_current)) = highlight {
-                if is_current {
-                    style.bg = Some(current_bg);
-                    style.fg = Some(current_fg);
-                    style.bold = true;
-                } else {
-                    style.bg = Some(match_bg);
+            if let Some(&(_, _, kind)) = highlight {
+                match kind {
+                    Highlight::Selection => style.reverse = true,
+                    Highlight::Match => style.bg = Some(theme.search_match_bg),
+                    Highlight::CurrentMatch => {
+                        style.bg = Some(theme.search_current_bg);
+                        style.fg = Some(theme.search_current_fg);
+                        style.bold = true;
+                    }
                 }
             }
 
@@ -3942,6 +4013,9 @@ fn write_span(
     }
     if s.dim {
         queue!(stdout, SetAttribute(Attribute::Dim))?;
+    }
+    if s.reverse {
+        queue!(stdout, SetAttribute(Attribute::Reverse))?;
     }
 
     queue!(stdout, Print(&span.text), SetAttribute(Attribute::Reset))?;
@@ -4242,7 +4316,7 @@ mod tests {
         assert_eq!(heading_to_slug("!@#$%"), "");
     }
 
-    // ── link_at_position tests ─────────────────────────────────────────────
+    // ── Mouse interaction tests ─────────────────────────────────────────────
 
     /// Build a minimal `ViewerState` with pre-set `wrapped` lines for hit-testing.
     fn make_state_with_lines(lines: Vec<Line>) -> ViewerState {
@@ -4275,6 +4349,125 @@ mod tests {
             spans,
             meta: LineMeta::None,
         }
+    }
+
+    fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Event {
+        Event::Mouse(event::MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::empty(),
+        })
+    }
+
+    fn drag(state: &mut ViewerState, from: (u16, u16), to: (u16, u16)) -> String {
+        handle_event(
+            state,
+            mouse(MouseEventKind::Down(MouseButton::Left), from.0, from.1),
+        );
+        handle_event(
+            state,
+            mouse(MouseEventKind::Drag(MouseButton::Left), to.0, to.1),
+        );
+        state.gesture.selection().unwrap().text(&state.wrapped)
+    }
+
+    #[test]
+    fn drag_both_ways_across_spans_and_blank_lines_excludes_viewer_frame() {
+        let mut state = make_state_with_lines(vec![
+            line(vec![span("skip ", None), span("first", Some("test.md"))]),
+            Line::empty(),
+            line(vec![span("last word", None)]),
+        ]);
+        assert_eq!(drag(&mut state, (7, 1), (5, 3)), "first\n\nlast");
+        assert_eq!(drag(&mut state, (5, 3), (7, 1)), "first\n\nlast");
+    }
+
+    #[test]
+    fn drag_uses_display_cells_and_preserves_whole_graphemes() {
+        let mut state = make_state_with_lines(vec![line(vec![span("a界e\u{301}👩‍💻z", None)])]);
+        // Start and end inside double-width characters.
+        assert_eq!(drag(&mut state, (4, 1), (6, 1)), "界e\u{301}👩‍💻");
+        let selection = state.gesture.selection().unwrap();
+        assert_eq!(selection.characters(0, &state.wrapped[0]), Some(1..7));
+    }
+
+    #[test]
+    fn drag_skips_code_frame_and_line_numbers_but_keeps_indentation() {
+        let (lines, _) =
+            crate::markdown::render("```\nfirst │\n  second\n```\n", 76, &Theme::dark(), true);
+        let mut state = make_state_with_lines(lines);
+        let row = state
+            .wrapped
+            .iter()
+            .position(|l| l.spans.iter().any(|s| s.text.contains("first")))
+            .unwrap() as u16
+            + 1;
+        assert_eq!(
+            drag(&mut state, (2, row), (75, row + 1)),
+            "first │\n  second"
+        );
+    }
+
+    #[test]
+    fn wheel_extends_drag_from_original_document_position() {
+        let mut state = make_state_with_lines(
+            (0..10)
+                .map(|i| line(vec![span(&format!("row {i}"), None)]))
+                .collect(),
+        );
+        state.rows = 6;
+        state.offset = 1;
+        assert_eq!(drag(&mut state, (6, 1), (6, 2)), "1\nrow 2");
+        handle_event(&mut state, mouse(MouseEventKind::ScrollDown, 6, 2));
+        assert_eq!(state.offset, 4);
+        assert_eq!(
+            state.gesture.selection().unwrap().text(&state.wrapped),
+            "1\nrow 2\nrow 3\nrow 4\nrow 5"
+        );
+    }
+
+    #[test]
+    fn selection_stays_within_current_slide_and_cancels_on_reflow() {
+        let mut state = make_state_with_lines(vec![
+            line(vec![span("previous", None)]),
+            line(vec![span("current", None)]),
+            line(vec![span("next", None)]),
+        ]);
+        state.slide_mode = true;
+        state.slide_boundaries = vec![0, 1, 2];
+        state.current_slide = 1;
+        assert_eq!(drag(&mut state, (2, 1), (2, 3)), "current");
+        state.finalize_layout();
+        assert!(matches!(state.gesture, Gesture::Idle));
+    }
+
+    #[test]
+    fn task_click_waits_for_release_and_drag_does_not_toggle() {
+        let mut state = make_state_with_lines(vec![]);
+        state.files.push(String::new());
+        state.content = "- [ ] task".to_string();
+        state.rebuild();
+        assert_eq!(drag(&mut state, (2, 1), (5, 1)), "  ○ ");
+        assert_eq!(state.content, "- [ ] task");
+        // Release over the leading space after dragging back. An empty
+        // selection must leave both the clipboard and checkbox alone.
+        handle_event(
+            &mut state,
+            mouse(MouseEventKind::Up(MouseButton::Left), 2, 1),
+        );
+        assert!(matches!(state.gesture, Gesture::Idle));
+        assert_eq!(state.content, "- [ ] task");
+        handle_event(
+            &mut state,
+            mouse(MouseEventKind::Down(MouseButton::Left), 4, 1),
+        );
+        assert_eq!(state.content, "- [ ] task");
+        handle_event(
+            &mut state,
+            mouse(MouseEventKind::Up(MouseButton::Left), 4, 1),
+        );
+        assert_eq!(state.content, "- [x] task");
     }
 
     #[test]

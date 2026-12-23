@@ -301,6 +301,7 @@ impl<'a> Renderer<'a> {
         let mut top_spans = vec![StyledSpan {
             text: "  ╭─".to_string(),
             style: Style {
+                code_frame: true,
                 fg: Some(border_fg),
                 ..Default::default()
             },
@@ -309,6 +310,7 @@ impl<'a> Renderer<'a> {
             top_spans.push(StyledSpan {
                 text: label,
                 style: Style {
+                    code_frame: true,
                     fg: Some(label_fg),
                     ..Default::default()
                 },
@@ -317,6 +319,7 @@ impl<'a> Renderer<'a> {
         top_spans.push(StyledSpan {
             text: format!("{}╮", "─".repeat(dashes_after)),
             style: Style {
+                code_frame: true,
                 fg: Some(border_fg),
                 ..Default::default()
             },
@@ -335,6 +338,7 @@ impl<'a> Renderer<'a> {
                 StyledSpan {
                     text: "  │".to_string(),
                     style: Style {
+                        code_frame: true,
                         fg: Some(border_fg),
                         ..Default::default()
                     },
@@ -342,6 +346,7 @@ impl<'a> Renderer<'a> {
                 StyledSpan {
                     text: " ".to_string(),
                     style: Style {
+                        code_frame: true,
                         bg: Some(code_bg),
                         ..Default::default()
                     },
@@ -356,6 +361,7 @@ impl<'a> Renderer<'a> {
                 spans.push(StyledSpan {
                     text: num_str,
                     style: Style {
+                        code_frame: true,
                         fg: Some(self.theme.line_number),
                         bg: Some(code_bg),
                         ..Default::default()
@@ -392,6 +398,7 @@ impl<'a> Renderer<'a> {
             spans.push(StyledSpan {
                 text: " ".repeat(padding),
                 style: Style {
+                    code_frame: true,
                     bg: Some(code_bg),
                     ..Default::default()
                 },
@@ -399,6 +406,7 @@ impl<'a> Renderer<'a> {
             spans.push(StyledSpan {
                 text: "│".to_string(),
                 style: Style {
+                    code_frame: true,
                     fg: Some(border_fg),
                     ..Default::default()
                 },
@@ -418,6 +426,7 @@ impl<'a> Renderer<'a> {
             spans: vec![StyledSpan {
                 text: format!("  ╰{}╯", "─".repeat(inner_width)),
                 style: Style {
+                    code_frame: true,
                     fg: Some(border_fg),
                     ..Default::default()
                 },
@@ -451,6 +460,7 @@ impl<'a> Renderer<'a> {
                 StyledSpan {
                     text: "  ╭─".to_string(),
                     style: Style {
+                        code_frame: true,
                         fg: Some(border_fg),
                         ..Default::default()
                     },
@@ -458,6 +468,7 @@ impl<'a> Renderer<'a> {
                 StyledSpan {
                     text: label.to_string(),
                     style: Style {
+                        code_frame: true,
                         fg: Some(label_fg),
                         ..Default::default()
                     },
@@ -465,6 +476,7 @@ impl<'a> Renderer<'a> {
                 StyledSpan {
                     text: format!("{}╮", "─".repeat(dashes_after)),
                     style: Style {
+                        code_frame: true,
                         fg: Some(border_fg),
                         ..Default::default()
                     },
@@ -482,6 +494,7 @@ impl<'a> Renderer<'a> {
                 StyledSpan {
                     text: "  │".to_string(),
                     style: Style {
+                        code_frame: true,
                         fg: Some(border_fg),
                         ..Default::default()
                     },
@@ -489,6 +502,7 @@ impl<'a> Renderer<'a> {
                 StyledSpan {
                     text: " ".to_string(),
                     style: Style {
+                        code_frame: true,
                         bg: Some(code_bg),
                         ..Default::default()
                     },
@@ -505,6 +519,7 @@ impl<'a> Renderer<'a> {
             spans.push(StyledSpan {
                 text: " ".repeat(padding),
                 style: Style {
+                    code_frame: true,
                     bg: Some(code_bg),
                     ..Default::default()
                 },
@@ -512,6 +527,7 @@ impl<'a> Renderer<'a> {
             spans.push(StyledSpan {
                 text: "│".to_string(),
                 style: Style {
+                    code_frame: true,
                     fg: Some(border_fg),
                     ..Default::default()
                 },
@@ -531,6 +547,7 @@ impl<'a> Renderer<'a> {
             spans: vec![StyledSpan {
                 text: format!("  ╰{}╯", "─".repeat(inner_width)),
                 style: Style {
+                    code_frame: true,
                     fg: Some(border_fg),
                     ..Default::default()
                 },

@@ -13,6 +13,9 @@ pub struct Style {
     pub underline: bool,
     pub strikethrough: bool,
     pub dim: bool,
+    pub reverse: bool,
+    /// Borders, line numbers and padding surround selectable code on either side.
+    pub code_frame: bool,
     pub link_url: Option<String>,
 }
 

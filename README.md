@@ -100,6 +100,8 @@ mdterm README.md | less -R
 | `f` | Link picker (open URLs / follow local links) |
 | `t` | Cycle theme (dark/light/paper) |
 | `l` | Toggle line numbers in code blocks |
+| Drag over text | Highlight text and copy it on release. The mouse wheel still scrolls. |
+| `m` | Toggle mouse capture to use the terminal’s own selection |
 | Click heading | Copy heading section to clipboard |
 | Click list | Copy entire list to clipboard |
 | Click code block | Copy code block to clipboard |
